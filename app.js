@@ -61,14 +61,21 @@ const elements = {
   ganzhiLabel: document.querySelector("#ganzhiLabel"),
   colorList: document.querySelector("#colorList"),
   calendarButton: document.querySelector("#calendarButton"),
-  datePicker: document.querySelector("#datePicker"),
   prevDay: document.querySelector("#prevDay"),
   todayButton: document.querySelector("#todayButton"),
   nextDay: document.querySelector("#nextDay"),
-  swipeArea: document.querySelector("#swipeArea")
+  swipeArea: document.querySelector("#swipeArea"),
+  calendarOverlay: document.querySelector("#calendarOverlay"),
+  calendarTitle: document.querySelector("#calendarTitle"),
+  calendarGrid: document.querySelector("#calendarGrid"),
+  prevMonth: document.querySelector("#prevMonth"),
+  nextMonth: document.querySelector("#nextMonth"),
+  calendarToday: document.querySelector("#calendarToday"),
+  calendarClose: document.querySelector("#calendarClose")
 };
 
 let selectedDate = startOfLocalDay(new Date());
+let visibleMonth = startOfLocalMonth(selectedDate);
 let touchStartX = 0;
 let touchStartY = 0;
 
@@ -76,8 +83,16 @@ function startOfLocalDay(date) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate());
 }
 
+function startOfLocalMonth(date) {
+  return new Date(date.getFullYear(), date.getMonth(), 1);
+}
+
 function addDays(date, offset) {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate() + offset);
+}
+
+function addMonths(date, offset) {
+  return new Date(date.getFullYear(), date.getMonth() + offset, 1);
 }
 
 function daysBetween(start, end) {
@@ -137,11 +152,6 @@ function dateInputValue(date) {
   return `${year}-${month}-${day}`;
 }
 
-function dateFromInput(value) {
-  const [year, month, day] = value.split("-").map(Number);
-  return new Date(year, month - 1, day);
-}
-
 function readableTextColor(colorName) {
   return ["白", "黄", "金", "银"].includes(colorName) ? "#201a15" : "#ffffff";
 }
@@ -152,7 +162,6 @@ function render() {
   elements.dateLine.textContent = formatDate(selectedDate);
   elements.stemLabel.textContent = reading.stem;
   elements.ganzhiLabel.textContent = reading.ganzhi;
-  elements.datePicker.value = dateInputValue(selectedDate);
 
   elements.colorList.replaceChildren(
     ...reading.colors.map((color) => {
@@ -171,29 +180,100 @@ function render() {
 
 function moveDay(offset) {
   selectedDate = addDays(selectedDate, offset);
+  visibleMonth = startOfLocalMonth(selectedDate);
   render();
+}
+
+function isSameDay(firstDate, secondDate) {
+  return dateInputValue(firstDate) === dateInputValue(secondDate);
+}
+
+function renderCalendar() {
+  const title = new Intl.DateTimeFormat("zh-CN", {
+    year: "numeric",
+    month: "long"
+  }).format(visibleMonth);
+  const today = startOfLocalDay(new Date());
+  const firstGridDate = addDays(visibleMonth, -visibleMonth.getDay());
+  const days = Array.from({ length: 42 }, (_, index) => addDays(firstGridDate, index));
+
+  elements.calendarTitle.textContent = title;
+  elements.calendarGrid.replaceChildren(
+    ...days.map((day) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "calendar-day";
+      button.textContent = String(day.getDate());
+      button.setAttribute("aria-label", formatDate(day));
+
+      if (day.getMonth() !== visibleMonth.getMonth()) {
+        button.classList.add("is-outside");
+      }
+      if (isSameDay(day, today)) {
+        button.classList.add("is-today");
+      }
+      if (isSameDay(day, selectedDate)) {
+        button.classList.add("is-selected");
+        button.setAttribute("aria-current", "date");
+      }
+
+      button.addEventListener("click", () => {
+        selectedDate = startOfLocalDay(day);
+        visibleMonth = startOfLocalMonth(selectedDate);
+        closeCalendar();
+        render();
+      });
+
+      return button;
+    })
+  );
+}
+
+function openCalendar() {
+  visibleMonth = startOfLocalMonth(selectedDate);
+  renderCalendar();
+  elements.calendarOverlay.hidden = false;
+  document.body.classList.add("calendar-open");
+}
+
+function closeCalendar() {
+  elements.calendarOverlay.hidden = true;
+  document.body.classList.remove("calendar-open");
 }
 
 elements.prevDay.addEventListener("click", () => moveDay(-1));
 elements.nextDay.addEventListener("click", () => moveDay(1));
 elements.todayButton.addEventListener("click", () => {
   selectedDate = startOfLocalDay(new Date());
+  visibleMonth = startOfLocalMonth(selectedDate);
   render();
 });
 
-elements.calendarButton.addEventListener("click", () => {
-  if (typeof elements.datePicker.showPicker === "function") {
-    elements.datePicker.showPicker();
-  } else {
-    elements.datePicker.focus();
-    elements.datePicker.click();
+elements.calendarButton.addEventListener("click", openCalendar);
+elements.calendarClose.addEventListener("click", closeCalendar);
+elements.calendarToday.addEventListener("click", () => {
+  selectedDate = startOfLocalDay(new Date());
+  visibleMonth = startOfLocalMonth(selectedDate);
+  closeCalendar();
+  render();
+});
+elements.prevMonth.addEventListener("click", () => {
+  visibleMonth = addMonths(visibleMonth, -1);
+  renderCalendar();
+});
+elements.nextMonth.addEventListener("click", () => {
+  visibleMonth = addMonths(visibleMonth, 1);
+  renderCalendar();
+});
+elements.calendarOverlay.addEventListener("click", (event) => {
+  if (event.target === elements.calendarOverlay) {
+    closeCalendar();
   }
 });
-
-elements.datePicker.addEventListener("change", (event) => {
-  if (!event.target.value) return;
-  selectedDate = dateFromInput(event.target.value);
-  render();
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !elements.calendarOverlay.hidden) {
+    closeCalendar();
+  }
 });
 
 elements.swipeArea.addEventListener("touchstart", (event) => {
@@ -213,7 +293,7 @@ elements.swipeArea.addEventListener("touchend", (event) => {
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js");
+    navigator.serviceWorker.register("./sw.js?v=2");
   });
 }
 
